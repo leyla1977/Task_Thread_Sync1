@@ -7,6 +7,8 @@ import java.util.*;
 public class Main {
 
     public static final Map<Integer, Integer> sizeToFreq = new HashMap<>();
+    public static final Object lock = new Object(); // для wait/notify
+
     public static void main(String[] args) throws InterruptedException {
         String[] routes = new String[1000];
 // Создаём список для хранения потоков
@@ -16,7 +18,26 @@ public class Main {
             routes[i] = generateRoute("RLRFR", 100);
             ;
         }
+        // Поток-логгер
+        Thread loggerThread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                synchronized (lock) {
+                    try {
+                        lock.wait(); // ждём сигнала
+                    } catch (InterruptedException e) {
+                        // Поток прерван во время ожидания — перед выходом покажем лидера
+                        printLeader();
+                        break;
+                    }
+                }
+                printLeader();
+            }
+            System.out.println("Поток логгера завершён.");
+        });
 
+        loggerThread.start();
+
+        // Потоки, считающие количество 'R' и обновляющие мапу
         for (String route : routes) {
             Thread t = new Thread(() -> {
                 int countR = 0;
@@ -29,6 +50,11 @@ public class Main {
                 synchronized (sizeToFreq) {
                     sizeToFreq.put(countR, sizeToFreq.getOrDefault(countR, 0) + 1);
                 }
+
+                // Уведомляем логгер, что мапа обновлена
+                synchronized (lock) {
+                    lock.notify();
+                }
             });
             threads.add(t);   // Добавляем поток в список
             t.start();        // Запускаем поток
@@ -40,26 +66,26 @@ public class Main {
         }
 
 
-        // Анализ результатов
+        // Завершаем поток логгера
+        loggerThread.interrupt();
+
+    }
+    private static void printLeader() {
         int maxKey = -1;
         int maxValue = -1;
 
-        for (Map.Entry<Integer, Integer> entry : sizeToFreq.entrySet()) {
-            if (entry.getValue() > maxValue) {
-                maxKey = entry.getKey();
-                maxValue = entry.getValue();
+        synchronized (sizeToFreq) {
+            for (Map.Entry<Integer, Integer> entry : sizeToFreq.entrySet()) {
+                if (entry.getValue() > maxValue) {
+                    maxKey = entry.getKey();
+                    maxValue = entry.getValue();
+                }
             }
         }
 
-        // Вывод результатов
-        System.out.println("Самое частое количество повторений " + maxKey + " (встретилось " + maxValue + " раз)");
-        System.out.println("Другие размеры:");
-        for (Map.Entry<Integer, Integer> entry : sizeToFreq.entrySet()) {
-            if (entry.getKey() != maxKey) {
-                System.out.println("- " + entry.getKey() + " (" + entry.getValue() + " раз)");
-            }
+        if (maxKey != -1) {
+            System.out.println("Текущий лидер: " + maxKey + " повторений 'R' (встретилось " + maxValue + " раз)");
         }
-
     }
 
 
